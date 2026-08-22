@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-
+import HomeButton from '../components/HomeButton';
+import successImg from '../assets/success.jpg'; 
+import failImg from '../assets/fail.png'; 
+import timeoutGif from '../assets/timeout.gif'; 
+import timeoutSound from '../assets/sounds/timeout-sound.mp3'; 
+import successSound from '../assets/sounds/success-sound.mp3'; 
+import failSound from '../assets/sounds/fail-sound.mp3'; 
+import { useAudio } from "../hooks/useAudio";
 
 function CatchMe() {
     const [isPlaying, setIsPlaying] = useState(false);
     const [isVisible, setIsVisible] = useState(false);
-    const [isFailed, setIsFailed] = useState(false);
-    const [timeLeft, setTimeLeft] = useState(10); // in seconds
+    const [isOver, setIsOver] = useState({success: false, fail: false, timeout: false});
+    const [timeLeft, setTimeLeft] = useState(2); // in seconds
     // const [speed, setSpeed] = useState(3);
     // const [cheeseTime, setCheeseTime] = useState(2); // in seconds
     const [cooldown, setCooldown] = useState(false);
@@ -19,7 +26,8 @@ function CatchMe() {
     const speedRef = useRef(3);
     // const timerId = useRef(null);
     // const cheeseTimerId = useRef(null); 
-    const cooldownId = useRef(null);
+    const cooldownId = useRef(5);
+    const { play } = useAudio();
 
     const startGame = () => {
         posRef.current = { x: 0, y: 0 };
@@ -27,23 +35,29 @@ function CatchMe() {
         speedRef.current = 3;
 
         setIsPlaying(true);
-        setTimeLeft(10);
+        setTimeLeft(2);
     };
 
     const endGame = () => {
         posRef.current = { x: 0, y: 0 };
         mouseRef.current = { x: 0, y: 0 };
+
         setTimeLeft(0);
         setCheese(false);
-
+        setIsPlaying(false);
         setCooldown(true);
 
         cooldownId.current = setTimeout(() => {
+            setIsOver({success: false, fail: false, timeout: false});
             setCooldown(false);
         }, 3000);
 
-        setIsPlaying(false);
     };
+
+    const handleFail = () => {
+        setIsOver({success: false, fail: true, timeout: false});
+        endGame();
+    }
 
     const displayCheese = () => {
         const randomTop = Math.floor(Math.random() * 90);
@@ -75,6 +89,8 @@ function CatchMe() {
                 if (prev >= 100) {
                     clearInterval(timerId);
                     clearInterval(speedId);
+                    
+                    setIsOver({success: true, fail: false, timeout: false});
                     endGame();
                     return 0;
                 }
@@ -83,6 +99,8 @@ function CatchMe() {
                 if (prev <= 1) {
                     clearInterval(timerId);
                     clearInterval(speedId);
+                    
+                    setIsOver({success: false, fail: false, timeout: true});
                     endGame();
                     return 0;
                 }
@@ -120,7 +138,26 @@ function CatchMe() {
     }, [isPlaying, cheese]);
 
     useEffect(() => {
+        if (isOver.success) {
+            play(successSound);
+        }
+        else if (isOver.fail) {
+            play(failSound);
+        }
+        else {
+            play(timeoutSound);
+        }
+    }, [isOver, play]);
+
+    useEffect(() => {
         document.title = 'CATCH ME!';
+
+        const images = [successImg, failImg, timeoutGif];
+
+        images.forEach((src) => {
+            const img = new Image();
+            img.src = src;
+        });
 
         return () => {
             clearTimeout(cooldownId.current);
@@ -203,21 +240,35 @@ function CatchMe() {
         
     }, [isVisible, isPlaying]);
 
-    return (
+    return !isOver.fail && !isOver.success && !isOver.timeout ? (
         <>
             {isPlaying ? <p className="text-center display-3"  style={{ fontFamily: "'Courier New', monospace" }}>{timeLeft}</p> 
-                : <div className="text-center" style={{ fontFamily: "'Courier New', monospace" }}>
-                    <p className="display-3 mt-5">CATCH ME!</p>
-                    <p className="fs-3">*Pre-alpha version*</p>
-                </div>}
+                : <>
+                    <HomeButton />
+
+                    <div className="text-center" style={{ fontFamily: "'Courier New', monospace" }}>
+                        <p className="display-3 mt-5">CATCH ME!</p>
+                        <p className="fs-3">*Pre-alpha version*</p>
+                    </div>
+                </>}
+                
+            {isPlaying || cooldown ? <></> :
+                <p className="d-flex flex-end justify-content-center text-center mt-5" style={{ fontFamily: "'Courier New', monospace" }}>
+                    Place your cursor/pointer here :) <br />
+                    | <br />
+                    V
+                </p>
+            }
+
             <div className="position-fixed top-50 start-50 translate-middle p-4 bg-primary" hidden={isPlaying || cooldown} onPointerEnter={startGame}></div>
+            
 
             {/* Removes once the game is over */}
             {
                 isPlaying &&
                 <div className="position-fixed p-1 top-0 start-0 bg-danger rounded-pill"
                     ref={divRef}
-                    onPointerEnter={endGame}
+                    onPointerEnter={handleFail}
                     style={{
                         width: '50px',
                         height: '50px',
@@ -241,6 +292,10 @@ function CatchMe() {
                     }}></div>
             }
         </>
+    )
+    : 
+    (   <div className="d-flex align-items-center justify-content-center flex-column min-vh-100 vw-100 overflow-hidden" 
+                    style={{backgroundImage: `url(${isOver.success ? successImg : (isOver.fail ? failImg : timeoutGif)})`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat'}}></div>
     );
 }
 
