@@ -1,10 +1,7 @@
-import bgImage from '../assets/macos.jpg';
-import timerIcon from '../assets/timer.webp';
-import chaseIcon from '../assets/chase-icon.webp';
-import safariIcon from '../assets/safari-icon.jpg'; 
 import Icon from '../components/Icon';
 import { Battery, BatteryCharging } from 'lucide-react';
 import { useBattery } from '../hooks/useBattery';
+import { bgImage, timerIcon, chaseIcon, safariIcon, } from '../assets';
 
 function Home() {
 

@@ -1,18 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import HomeButton from '../components/HomeButton';
-import successImg from '../assets/success.jpg'; 
-import failImg from '../assets/fail.png'; 
-import timeoutGif from '../assets/timeout.gif'; 
-import timeoutSound from '../assets/sounds/timeout-sound.mp3'; 
-import successSound from '../assets/sounds/success-sound.mp3'; 
-import failSound from '../assets/sounds/fail-sound.mp3'; 
+import { successImg, failImg, timeoutGif, darkWall } from '../assets';
+import { timeoutSound, successSound, failSound } from '../assets/sounds'; 
 import { useAudio } from "../hooks/useAudio";
+import { Play, Skull } from "lucide-react";
+import ToolTip from "../components/Toottip";
 
 function CatchMe() {
     const [isPlaying, setIsPlaying] = useState(false);
     const [isVisible, setIsVisible] = useState(false);
+    // const [ isToolTipOpen, setIsToolTipOpen ] = useState(false);
     const [isOver, setIsOver] = useState({success: false, fail: false, timeout: false});
-    const [timeLeft, setTimeLeft] = useState(2); // in seconds
+    const [timeLeft, setTimeLeft] = useState(10); // in seconds
     // const [speed, setSpeed] = useState(3);
     // const [cheeseTime, setCheeseTime] = useState(2); // in seconds
     const [cooldown, setCooldown] = useState(false);
@@ -24,20 +23,33 @@ function CatchMe() {
     const animationFrameId = useRef(null);
     const activeRef = useRef(false);
     const speedRef = useRef(3);
+    const outcomeDecidedRef = useRef(false);
+    const outcomeTimeoutRef = useRef(null);
     // const timerId = useRef(null);
     // const cheeseTimerId = useRef(null); 
     const cooldownId = useRef(5);
-    const { play } = useAudio();
+    const { play, preload } = useAudio();
 
+    // In milliseconds
+    const CHEESE_MS = {
+        VISIBLE: 1200,
+        GAP_START: 1500,
+        GAP_GROWTH: 200
+    };
+
+    // STARTS/RESTARTS THE GAME
     const startGame = () => {
         posRef.current = { x: 0, y: 0 };
         mouseRef.current = { x: 0, y: 0 };
         speedRef.current = 3;
+        outcomeDecidedRef.current = false;
+        clearTimeout(outcomeTimeoutRef.current);
 
         setIsPlaying(true);
-        setTimeLeft(2);
+        setTimeLeft(10);
     };
 
+    // ENDS THE GAME, EITHER SUCCESS, FAIL, OR TIMEOUT
     const endGame = () => {
         posRef.current = { x: 0, y: 0 };
         mouseRef.current = { x: 0, y: 0 };
@@ -50,15 +62,20 @@ function CatchMe() {
         cooldownId.current = setTimeout(() => {
             setIsOver({success: false, fail: false, timeout: false});
             setCooldown(false);
-        }, 3000);
+        }, 4000);
 
     };
 
+    // IF THE ATTACKER CATCHES YOU
     const handleFail = () => {
+        if (outcomeDecidedRef.current) return;
+        outcomeDecidedRef.current = true;
+        clearTimeout(outcomeTimeoutRef.current);
         setIsOver({success: false, fail: true, timeout: false});
         endGame();
     }
 
+    // DISPLAYS CHEESE IN RANDOM LOCATION
     const displayCheese = () => {
         const randomTop = Math.floor(Math.random() * 90);
         const randomLeft = Math.floor(Math.random() * 90);
@@ -71,11 +88,18 @@ function CatchMe() {
         setCheese(true); 
     };
 
+    // TIME/STAMINA EXTENDS IF THE CURSOR TOUCHES THE CHEESE
     const gotCheese = () => {
         setCheese(false);
-        setTimeLeft((prev) => prev + 5);
+        setTimeLeft((prev) => prev + 8);
     }
 
+    /* ========== useEffects ========== */
+    useEffect(() => {
+        document.title = 'CATCH ME!';
+    }, []);
+
+    // FOR ATTACKER SPEED AND TIMER/STAMINA FUNCTIONALITY
     useEffect(() => {
         if (!isPlaying) return;
 
@@ -84,59 +108,64 @@ function CatchMe() {
         }, 1000);
 
         const timerId = setInterval(() => {
-            setTimeLeft((prev) => {
-                // STAMINA REACHED 100
-                if (prev >= 100) {
-                    clearInterval(timerId);
-                    clearInterval(speedId);
-                    
-                    setIsOver({success: true, fail: false, timeout: false});
-                    endGame();
-                    return 0;
-                }
-
-                // TIME/STAMINA RUNS OUT
-                if (prev <= 1) {
-                    clearInterval(timerId);
-                    clearInterval(speedId);
-                    
-                    setIsOver({success: false, fail: false, timeout: true});
-                    endGame();
-                    return 0;
-                }
-
-                return prev - 1
-            });
-        }, 1000);
-
-        let counter = 0;
-
-        const cheeseTimerId = setInterval(() => {
-            if (!cheese) {
-                clearInterval(cheeseTimerId);
-                displayCheese();
-                return 0;
-            }
-
-            if (counter >= 2) {
-                clearInterval(cheeseTimerId);
-                setCheese(false);
-                counter = 0;
-                return 0;
-            }
-
-            counter++;
-
+            setTimeLeft((prev) => (prev > 0 ? prev - 1 : prev));
         }, 1000);
 
         return () => {
             clearInterval(timerId);
             clearInterval(speedId);
-            clearInterval(cheeseTimerId);
         };
         
-    }, [isPlaying, cheese]);
+    }, [isPlaying]);
 
+    // FOR CHECKING THE OUTCOME
+    useEffect(() => {
+        if (!isPlaying || outcomeDecidedRef.current) return;
+
+        if (timeLeft >= 100) {
+            outcomeDecidedRef.current = true;
+            outcomeTimeoutRef.current = setTimeout(() => {
+                setIsOver({ success: true, fail: false, timeout: false });
+                endGame();
+            }, 0);
+        } 
+        else if (timeLeft <= 0) {
+            outcomeDecidedRef.current = true;
+            outcomeTimeoutRef.current = setTimeout(() => {
+                setIsOver({ success: false, fail: false, timeout: true });
+                endGame();
+            }, 0);
+        }
+    }, [isPlaying, timeLeft]);
+
+    // FOR DISPLAY AND DISAPPEAR CHEESE WITHIN GIVEN MILLISECONDS
+    useEffect(() => {
+        if (!isPlaying) return;
+
+        let showTimeOutId;
+        let hideTimeOutId;
+        let gap = CHEESE_MS.GAP_START;
+
+        const showCheese = () => {
+            displayCheese();
+            hideTimeOutId = setTimeout(hideCheese, CHEESE_MS.VISIBLE);
+        };
+
+        const hideCheese = () => {
+            setCheese(false);
+            gap += CHEESE_MS.GAP_GROWTH;
+            showTimeOutId = setTimeout(showCheese, gap);
+        }
+
+        showTimeOutId = setTimeout(showCheese, gap);
+
+        return () => {
+            clearTimeout(showTimeOutId);
+            clearTimeout(hideTimeOutId);
+        };
+    }, [isPlaying, CHEESE_MS.GAP_GROWTH, CHEESE_MS.GAP_START, CHEESE_MS.VISIBLE]);
+
+    // FOR PLAYING SOUND DEPENDING ON THE GAME OUTCOME
     useEffect(() => {
         if (isOver.success) {
             play(successSound);
@@ -144,14 +173,13 @@ function CatchMe() {
         else if (isOver.fail) {
             play(failSound);
         }
-        else {
+        else if (isOver.timeout) {
             play(timeoutSound);
         }
     }, [isOver, play]);
 
+    // FOR PRELOADING IMAGES AND SOUNDS 
     useEffect(() => {
-        document.title = 'CATCH ME!';
-
         const images = [successImg, failImg, timeoutGif];
 
         images.forEach((src) => {
@@ -159,11 +187,14 @@ function CatchMe() {
             img.src = src;
         });
 
+        preload([successSound, failSound, timeoutSound]);
+
         return () => {
             clearTimeout(cooldownId.current);
         };
-    }, []);
+    }, [preload]);
 
+    // FOR MOVEMENT BEHAVIOR FOR BOTH CURSOR AND ATTACKER
     useEffect(() => {
         // const speed = 0.05;
 
@@ -241,32 +272,40 @@ function CatchMe() {
     }, [isVisible, isPlaying]);
 
     return !isOver.fail && !isOver.success && !isOver.timeout ? (
-        <>
-            {isPlaying ? <p className="text-center display-3"  style={{ fontFamily: "'Courier New', monospace" }}>{timeLeft}</p> 
+        <div className="d-flex align-items-center justify-content-between flex-column min-vh-100 vw-100 overflow-hidden" 
+            style={{backgroundImage: `url(${darkWall})`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat'}}>
+            {isPlaying ? <p className="text-center display-3 text-light"  style={{ fontFamily: "'Courier New', monospace", userSelect: 'none' }}>{timeLeft}</p> 
                 : <>
-                    <HomeButton />
+                    <HomeButton inverse={true} />
 
-                    <div className="text-center" style={{ fontFamily: "'Courier New', monospace" }}>
+                    <div className="text-center text-light" style={{ fontFamily: "'Courier New', monospace", userSelect: 'none' }}>
                         <p className="display-3 mt-5">CATCH ME!</p>
-                        <p className="fs-3">*Pre-alpha version*</p>
+                        <p className="fs-3">*beta*</p>
                     </div>
                 </>}
                 
             {isPlaying || cooldown ? <></> :
-                <p className="d-flex flex-end justify-content-center text-center mt-5" style={{ fontFamily: "'Courier New', monospace" }}>
-                    Place your cursor/pointer here :) <br />
-                    | <br />
-                    V
-                </p>
+                <>
+                    <p className="position-fixed start-50 translate-middle text-center text-light mt-5" style={{ fontFamily: "'Courier New', monospace", userSelect: 'none', top: '32%' }}>
+                        Place your cursor/pointer here :) <br />
+                        | <br />
+                        V
+                    </p>
+
+                    <ToolTip label='Instruction' 
+                        description='Using your cursor/pointer, you need to get cheese that pops out randomly to reach the stamina of 100 while being chased by an attacker and depleting your stamina (timer) at the same time, or else. . .'
+                        inverse={true}
+                    />
+                </>
             }
 
-            <div className="position-fixed top-50 start-50 translate-middle p-4 bg-primary" hidden={isPlaying || cooldown} onPointerEnter={startGame}></div>
+            <div className="position-fixed top-50 start-50 translate-middle p-3 rounded-pill bg-primary bg-gradient border border-3 border-light" hidden={isPlaying || cooldown} onPointerEnter={startGame}><Play /></div>
             
 
             {/* Removes once the game is over */}
             {
                 isPlaying &&
-                <div className="position-fixed p-1 top-0 start-0 bg-danger rounded-pill"
+                <div className="position-fixed p-1 top-0 start-0 bg-danger rounded-pill bg-gradient shadow-lg"
                     ref={divRef}
                     onPointerEnter={handleFail}
                     style={{
@@ -277,7 +316,12 @@ function CatchMe() {
                         willChange: 'transform',
                         //transition: `transform 0.1s ease-out`,
                         transform: 'translate(-50%, -50%)'
-                    }}></div>
+                    }}>
+                        <div className="d-flex justify-content-center align-items-center h-100 w-100">
+                            <Skull width={45} height={45} color="white" colorInterpolation="blue"/>
+                        </div>
+                        
+                </div>
             }
 
             {
@@ -291,7 +335,7 @@ function CatchMe() {
                         left: cheesePosition.left
                     }}></div>
             }
-        </>
+        </div>
     )
     : 
     (   <div className="d-flex align-items-center justify-content-center flex-column min-vh-100 vw-100 overflow-hidden" 
